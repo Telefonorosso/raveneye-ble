@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RavenEyeRX BLE POC1</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101417;color:#e5e9ec}body{max-width:420px;margin:12vh auto;padding:24px}h1{font-size:24px;margin-bottom:4px}small,#status{color:#a7b3bd}main{border:1px solid #39434a;border-radius:12px;padding:24px;margin:24px 0}#temp{font-size:56px;font-weight:600;letter-spacing:-2px;font-variant-numeric:tabular-nums}button{font:inherit;padding:12px 16px;border:1px solid #536571;border-radius:8px;background:#21323e;color:#fff;cursor:pointer}button:disabled{opacity:.4;cursor:default}#error{white-space:pre-wrap;color:#f1a697;overflow-wrap:anywhere}#stamp{font-size:12px;color:#a7b3bd}</style></head>
+<body><h1>RavenEyeRX</h1><small>BLE POC 1 / CPU TELEMETRY</small><main><div>CPU TEMPERATURE</div><div id="temp">— °C</div><div id="stamp">No data</div></main><p id="status" role="status">Disconnected</p><button id="connect">Connect</button> <button id="disconnect" disabled>Disconnect</button><p id="error" role="alert"></p>
+<script>
+'use strict';
+const SERVICE='b28a1000-1c47-4e51-9f6b-901dc0a6ce01';
+const CHAR='b28a1001-1c47-4e51-9f6b-901dc0a6ce01';
+const $=id=>document.getElementById(id);
+let device=null, characteristic=null, timer=null, generation=0;
+function reset(message='Disconnected') {
+  generation++; clearTimeout(timer); timer=null; characteristic=null;
+  if(device) device.removeEventListener('gattserverdisconnected', lost);
+  const previous=device; device=null;
+  if(previous?.gatt?.connected) previous.gatt.disconnect();
+  $('connect').disabled=false; $('disconnect').disabled=true;
+  $('temp').textContent='— °C'; $('stamp').textContent='No data'; $('status').textContent=message;
+}
+function lost(){reset('Bluetooth disconnected');}
+async function readTemperature(id){
+  try {
+    const value=await characteristic.readValue();
+    if(id!==generation) return;
+    const raw=new TextDecoder().decode(value);
+    if(!/^-?\d+$/.test(raw)) throw new Error('Invalid temperature payload');
+    $('temp').textContent=(Number(raw)/1000).toFixed(1)+' °C';
+    $('stamp').textContent='Last read: '+new Date().toLocaleTimeString();
+    timer=setTimeout(()=>readTemperature(id),3000);
+  } catch(e){if(id===generation){reset('Read failed');$('error').textContent=e.name+': '+e.message;}}
+}
+$('connect').addEventListener('click',async()=>{
+  $('error').textContent=''; $('connect').disabled=true;
+  const id=++generation;
+  try {
+    if(!window.isSecureContext || !navigator.bluetooth) throw new Error('Web Bluetooth unavailable. Open in Chrome/Edge using localhost or HTTPS.');
+    $('status').textContent='Select RavenEyeRX…';
+    device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'RavenEyeRX'}],optionalServices:[SERVICE]});
+    device.addEventListener('gattserverdisconnected',lost);
+    $('status').textContent='Connecting…';
+    const server=await device.gatt.connect();
+    const service=await server.getPrimaryService(SERVICE);
+    const found=await service.getCharacteristic(CHAR);
+    if(id!==generation) return;
+    characteristic=found; $('status').textContent='Connected: '+(device.name||'RavenEyeRX'); $('disconnect').disabled=false;
+    await readTemperature(id);
+  } catch(e){if(id===generation){reset('Connection failed');$('error').textContent=e.name+': '+e.message;}}
+});
+$('disconnect').addEventListener('click',()=>reset());
+if(!window.isSecureContext || !navigator.bluetooth){$('status').textContent='Web Bluetooth unavailable in this browser/context';}
+</script></body></html>
