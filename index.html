@@ -1,78 +1,54 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RavenEyeRX BLE POC2</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>RavenEyeRX Setup</title>
 <style>
-:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101417;color:#e5e9ec}body{max-width:440px;margin:6vh auto;padding:24px}h1{font-size:24px;margin-bottom:4px}small,#status,#stamp,#note{color:#a7b3bd}main,section{border:1px solid #39434a;border-radius:12px;padding:24px;margin:20px 0}#temp{font-size:52px;font-weight:600;letter-spacing:-2px;font-variant-numeric:tabular-nums}button,input{font:inherit;padding:12px 16px;border:1px solid #536571;border-radius:8px;background:#21323e;color:#fff;box-sizing:border-box}button{cursor:pointer}button:disabled,input:disabled{opacity:.4;cursor:default}#error{white-space:pre-wrap;color:#f1a697;overflow-wrap:anywhere}#stamp,#note{font-size:12px}#serviceState{font-size:27px;font-weight:600;margin:8px 0 16px}#serviceState[data-state=active]{color:#8cdaa9}#serviceState[data-state=failed]{color:#f1a697}input{width:100%;margin:8px 0 12px}#start{background:#1b5039}#stop{background:#603638}.buttons{display:flex;gap:8px}.buttons button{flex:1}</style></head>
-<body><h1>RavenEyeRX</h1><small>BLE POC 2 / SERVICE CONTROL</small><main><div>CPU TEMPERATURE</div><div id="temp">— °C</div><div id="stamp">No data</div></main>
-<section><div>RECEIVER SERVICE</div><div id="serviceState">UNKNOWN</div><label for="pin">Session PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="8-digit PIN from Pi terminal" disabled><div class="buttons"><button id="start" disabled>START</button><button id="stop" disabled>STOP</button></div><p id="note" role="status">Connect to control the receiver.</p></section>
-<p id="status" role="status">Disconnected</p><div class="buttons"><button id="connect">Connect</button><button id="disconnect" disabled>Disconnect</button></div><p id="error" role="alert"></p>
-<script>
-'use strict';
-const SERVICE='b28a1000-1c47-4e51-9f6b-901dc0a6ce01';
-const CHAR='b28a1001-1c47-4e51-9f6b-901dc0a6ce01';
-const CONTROL='b28a1002-1c47-4e51-9f6b-901dc0a6ce01';
-const $=id=>document.getElementById(id);
-let device=null, characteristic=null, control=null, timer=null, generation=0, busy=false, state='unknown', pending=null;
-function buttons(){
-  const ready=!!control&&!busy&&!pending&&/^\d{8}$/.test($('pin').value);
-  $('start').disabled=!ready||['active','activating','deactivating','reloading'].includes(state);
-  $('stop').disabled=!ready||['inactive','deactivating'].includes(state);
-}
-function showState(value){state=value;$('serviceState').dataset.state=value;$('serviceState').textContent=value.toUpperCase();}
-function reset(message='Disconnected'){
-  generation++;clearTimeout(timer);timer=null;characteristic=null;control=null;busy=false;pending=null;
-  if(device)device.removeEventListener('gattserverdisconnected',lost);
-  const previous=device;device=null;if(previous?.gatt?.connected)previous.gatt.disconnect();
-  $('connect').disabled=false;$('disconnect').disabled=true;$('pin').disabled=true;$('pin').value='';
-  $('temp').textContent='— °C';$('stamp').textContent='No data';$('status').textContent=message;
-  showState('unknown');$('note').textContent='Connect to control the receiver.';buttons();
-}
-function lost(){reset('Bluetooth disconnected');}
-function schedule(id){clearTimeout(timer);if(id===generation)timer=setTimeout(()=>poll(id),3000);}
-async function readBoth(id){
-  const raw=new TextDecoder().decode(await characteristic.readValue());
-  if(id!==generation)return;
-  if(!/^-?\d+$/.test(raw))throw new Error('Invalid temperature payload');
-  $('temp').textContent=(Number(raw)/1000).toFixed(1)+' °C';$('stamp').textContent='Last read: '+new Date().toLocaleTimeString();
-  const value=new TextDecoder().decode(await control.readValue());if(id!==generation)return;
-  showState(value);
-  if(pending){
-    if(value===pending.target){$('note').textContent='Service '+value+'.';pending=null;}
-    else if(value==='failed'||Date.now()>pending.deadline){$('note').textContent='Target state not confirmed; check journalctl on the Pi.';pending=null;}
-  }
-}
-async function poll(id){
-  if(id!==generation)return;if(busy){schedule(id);return;}
-  busy=true;buttons();
-  try{await readBoth(id);}catch(e){if(id===generation){reset('Read failed');$('error').textContent=e.name+': '+e.message;}}
-  finally{if(id===generation){busy=false;buttons();schedule(id);}}
-}
-async function command(action){
-  if(busy||pending||!control||!/^\d{8}$/.test($('pin').value))return;
-  const id=generation;busy=true;clearTimeout(timer);buttons();$('error').textContent='';
-  try{
-    await control.writeValueWithResponse(new TextEncoder().encode($('pin').value+' '+action));
-    if(id!==generation)return;
-    pending={target:action==='START'?'active':'inactive',deadline:Date.now()+30000};
-    $('note').textContent=action+' accepted — waiting for systemd state…';
-    await readBoth(id);
-  }catch(e){if(id===generation){$('error').textContent=e.name+': '+e.message;$('note').textContent='Command/state not confirmed; next poll will check service.';}}
-  finally{if(id===generation){busy=false;buttons();schedule(id);}}
-}
-$('connect').addEventListener('click',async()=>{
-  $('error').textContent='';$('connect').disabled=true;const id=++generation;
-  try{
-    if(!window.isSecureContext||!navigator.bluetooth)throw new Error('Web Bluetooth unavailable. Open in Chrome/Edge using HTTPS.');
-    $('status').textContent='Select RavenEyeRX…';
-    device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'RavenEyeRX'}],optionalServices:[SERVICE]});
-    device.addEventListener('gattserverdisconnected',lost);$('status').textContent='Connecting…';
-    const server=await device.gatt.connect();const service=await server.getPrimaryService(SERVICE);
-    const found=await service.getCharacteristic(CHAR);const foundControl=await service.getCharacteristic(CONTROL);
-    if(id!==generation)return;
-    characteristic=found;control=foundControl;$('status').textContent='Connected: '+(device.name||'RavenEyeRX');$('disconnect').disabled=false;$('pin').disabled=false;$('note').textContent='Enter the session PIN to enable START / STOP.';
-    await poll(id);
-  }catch(e){if(id===generation){reset('Connection failed');$('error').textContent=e.name+': '+e.message;}}
-});
-$('disconnect').addEventListener('click',()=>reset());$('pin').addEventListener('input',buttons);
-$('start').addEventListener('click',()=>command('START'));$('stop').addEventListener('click',()=>command('STOP'));
-if(!window.isSecureContext||!navigator.bluetooth)$('status').textContent='Web Bluetooth unavailable in this browser/context';
-</script></body></html>
+:root{color-scheme:light dark;font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--bg:#f4f6f7;--panel:#fff;--text:#14212a;--muted:#586670;--line:#dce1e4;--accent:#155b87;--good:#19774e;--error:#ae3d2c}
+@media(prefers-color-scheme:dark){:root{--bg:#10161b;--panel:#19232b;--text:#e9eff3;--muted:#a8b7c1;--line:#34444e;--accent:#71bdf0;--good:#70d5a5;--error:#ff9b8a}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);padding:clamp(20px,6vw,64px) 18px}
+main{max-width:520px;margin:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,5vw,36px);box-shadow:0 12px 40px #0000000c}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:24px}
+h1{font-size:clamp(24px,6vw,32px);letter-spacing:-.04em;margin:0;font-weight:650}h2{font-size:23px;line-height:1.25;margin:0 0 12px;letter-spacing:-.02em}p{margin:0 0 18px;color:var(--muted)}
+#connection{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}#connection.connected{color:var(--good)}
+button,select,input{font:inherit;border:1px solid var(--line);border-radius:8px;width:100%;padding:12px 14px;background:var(--panel);color:var(--text);min-height:48px}
+button{cursor:pointer;background:var(--accent);border-color:transparent;color:var(--panel);font-weight:650;transition:opacity .15s}
+button.secondary{color:var(--text);background:var(--panel);border-color:var(--line)}
+button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}
+.actions{display:grid;gap:9px;margin-top:18px}#state{min-height:118px}#state.success h2{color:var(--good)}#state.failure h2{color:var(--error)}
+#state[aria-busy=true] h2:before{content:"";display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;margin-right:9px;animation:rotate .8s linear infinite}
+@keyframes rotate{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+#notice{font-size:13px;color:var(--error);margin-top:14px;overflow-wrap:anywhere}footer{margin-top:24px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+[hidden]{display:none!important}
+</style>
+<script src="provision.js" defer></script>
+</head>
+<body>
+<main>
+<header><h1>RavenEyeRX</h1><span id="connection">Disconnected</span></header>
+<section id="state" aria-live="polite">
+<h2 id="heading">Connect your receiver</h2>
+<p id="description">Use Bluetooth to configure the RavenEye Wi-Fi connection.</p>
+</section>
+<div id="selection" hidden>
+<label for="ssid">RavenEye network</label>
+<select id="ssid"></select>
+</div>
+<div id="credentials" hidden>
+<label for="password">Wi-Fi password</label>
+<input id="password" type="password" autocomplete="off" maxlength="64" spellcheck="false" placeholder="Factory password if left blank">
+</div>
+<div class="actions">
+<button id="connect">Connect with Bluetooth</button>
+<button id="scan" hidden>Start provisioning</button>
+<button id="configure" hidden>Connect to RavenEye</button>
+<button id="retry" class="secondary" hidden>Scan again</button>
+</div>
+<p id="notice" role="alert" hidden></p>
+<footer>Provisioning only · POC14</footer>
+</main>
+</body>
+</html>
