@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>RavenEyeRX Service Console</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="console.css">
+<script defer src="vendor/xterm.js"></script>
+<script defer src="vendor/addon-fit.js"></script>
+<script defer src="console_protocol.js"></script>
+<script defer src="console.js"></script>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>RavenEyeRX <span>Service Console</span></h1></div>
+  <span id="status" role="status">Disconnected</span>
+</header>
+<form id="connection">
+  <button id="connect" type="submit">Connect with Bluetooth</button>
+  <button id="disconnect" type="button" disabled>Disconnect</button>
+</form>
+<p id="message" role="alert">Open root console — unauthenticated, laboratory use only.</p>
+<div id="terminal" role="region" aria-label="Linux terminal"></div>
+<footer>POC15 FIX1 · Open laboratory console</footer>
+</main>
+</body>
+</html>
