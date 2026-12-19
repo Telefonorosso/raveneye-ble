@@ -1,4 +1,4 @@
-/* RavenEyeRX POC15 FIX1 OPEN CONSOLE. Plaintext lab protocol. */
+/* RavenEyeRX POC15 FIX2 FAST OPEN CONSOLE. Plaintext lab protocol. */
 (function (root) {
   "use strict";
   const C=Object.freeze({OPEN:1, RECORD:2, INPUT:1, RESIZE:2, ACK:3, CLOSE:4, PING:5, READY:16, DATA:17, EXIT:18, ERROR:19});
@@ -27,16 +27,41 @@
       throw Error("Invalid console packet or sequence.");
     return record.slice(4);
   }
-  function frames(bytes){
+  function frames(bytes,limit=20){
+    if(!Number.isInteger(limit)||limit<20||limit>244)throw Error("Invalid frame size.");
+    const step=limit-1;
     if(!bytes.length||bytes.length>513)throw Error("Invalid BLE packet length.");
     const results=[];
-    for(let i=0;i<bytes.length;i+=19){
-      const segment=bytes.slice(i,i+19);
-      const kind=bytes.length<=19?3:i===0?0:i+19>=bytes.length?2:1;
+    for(let i=0;i<bytes.length;i+=step){
+      const segment=bytes.slice(i,i+step);
+      const kind=bytes.length<=step?3:i===0?0:i+step>=bytes.length?2:1;
       results.push(concat(Uint8Array.of(kind),segment));
     }
     return results;
   }
-  const api={C,concat,u32,dimensions,packet,unpack,frames};
+  class NotifyAssembler {
+    constructor(){this.seq=0;this.record=null;}
+    feed(frame){
+      if(frame.length<9||frame.length>244)throw Error("Invalid notification.");
+      const v=new DataView(frame.buffer,frame.byteOffset,frame.byteLength);
+      const seq=v.getUint32(0),total=v.getUint16(4),offset=v.getUint16(6),part=frame.slice(8);
+      if(seq<this.seq)return null;
+      if(seq!==this.seq||total<5||total>480||offset+part.length>total)
+        throw Error("Notification sequence or length invalid.");
+      if(!this.record)this.record={bytes:new Uint8Array(total),seen:new Uint8Array(total),count:0};
+      const r=this.record;
+      if(r.bytes.length!==total)throw Error("Notification size changed.");
+      for(let i=0;i<part.length;i++){
+        const j=offset+i;
+        if(!r.seen[j]){r.seen[j]=1;r.count++;r.bytes[j]=part[i];}
+        else if(r.bytes[j]!==part[i])throw Error("Conflicting notification.");
+      }
+      if(r.count!==total)return null;
+      const plain=unpack(seq,r.bytes);
+      this.record=null;this.seq++;
+      return {seq,plain};
+    }
+  }
+  const api={C,concat,u32,dimensions,packet,unpack,frames,NotifyAssembler};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.RXConsoleProtocol=api;
 })(globalThis);
