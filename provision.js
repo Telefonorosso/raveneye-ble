@@ -1,4 +1,4 @@
-/* RavenEyeRX POC14: no network requests, credentials never saved by this page. */
+/* RavenEyeRX POC16: no network requests, credentials never saved by this page. */
 "use strict";
 const SERVICE = "7e295801-f447-4cb7-b53e-9dc21ca5c414";
 const COMMAND = "7e295802-f447-4cb7-b53e-9dc21ca5c414";
@@ -24,6 +24,9 @@ const stateNames = {
   STARTING:["Preparing receiver","Please wait. Existing video reception may be interrupted."],
   SCANNING:["Searching for RavenEye","Scanning for nearby RavenEye Wi-Fi networks."],
   CONNECTING_WIFI:["Connecting to RavenEye","Authenticating and obtaining a local IPv4 address."],
+  CHECKING_BAND:["Checking Wi-Fi frequency","Identifying the RavenEye Wi-Fi band."],
+  SWITCHING_BAND:["Switching RavenEye to 2.4 GHz","The transmitter may briefly disappear from Wi-Fi. Please keep it powered on."],
+  WAITING_24GHZ:["Reconnecting on 2.4 GHz","Waiting for the 2.4 GHz connection on the selected receiver adapter."],
   VERIFYING_PROTOCOL:["Verifying transmission","Checking the RavenEye handshake and video protocol."],
   SAVING:["Saving configuration","The verified Wi-Fi profile is being saved."],
   SELECT_RAVENEYE:["Select your RavenEye","More than one RavenEye was found. Choose the correct network."],
@@ -31,6 +34,8 @@ const stateNames = {
   AUTH_FAILED:["Wi-Fi authentication failed","Check the Wi-Fi password and signal. Try the correct password or restore factory settings."],
   WIFI_FAILED:["Could not connect to RavenEye","Check the signal and Wi-Fi authentication. Try again, optionally with a different password."],
   IP_FAILED:["No suitable IPv4 address","Check your RavenEye's DHCP configuration and restore factory settings if needed."],
+  BAND_COMMAND_FAILED:["Band switch not confirmed","The RavenEye did not accept the band-switch session. Check the transmitter and retry provisioning."],
+  BAND_VERIFY_FAILED:["2.4 GHz connection could not be verified","Check that the RavenEye is on 2.4 GHz and retry. The transmitter may already have changed band."],
   PROTOCOL_FAILED:["Transmission could not be verified","Wi-Fi was connected, but the RavenEye protocol did not complete. Check the transmitter and retry."],
   NO_WIFI:["No supported Wi-Fi interface","Check the receiver's internal Wi-Fi or supported USB adapter."],
   WIFI_CHANGED:["Wi-Fi interface changed","Reconnect the chosen adapter and scan again."],
@@ -58,7 +63,7 @@ function render(s) {
   if(s.ssid) selected=s.ssid;
   if(s.state==="COMPLETE") {
     $("heading").textContent="Provisioning complete";
-    $("description").textContent=s.video?"Your RavenEyeRX is ready. You may close this page.":"Connect a video source to the RavenEye transmitter. Your Wi-Fi and transmission protocol are configured.";
+    $("description").textContent=s.video?"Your RavenEyeRX is ready on 2.4 GHz. You may close this page.":"Connect a video source to the RavenEye transmitter. Your 2.4 GHz Wi-Fi and transmission protocol are configured.";
     $("scan").textContent="Reconfigure receiver"; $("scan").hidden=false;
     return;
   }
